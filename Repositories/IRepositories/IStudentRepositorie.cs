@@ -7,7 +7,7 @@ namespace Repositories.IRepositories;
 
 public interface IStudentRepositorie
 {
-    Task<IEnumerable<StudentListItemDto>> GetStudents(string? search, Guid? schoolId);
+    Task<IEnumerable<StudentListItemDto>> GetStudents(string? search, Guid? schoolId, Guid? groupId = null);
     Task<Result<Guid>> CreateStudent(AddStudentRequest request);
     Task<Student?> GetStudentById(Guid studentId);
     Task<StudentRecordDto?> GetStudentRecord(Guid studentId);
@@ -17,4 +17,5 @@ public interface IStudentRepositorie
     Task<Result<Guid>> AddTutor(Guid studentId, AddTutorRequest request);
 
     Task<Result<Guid>> AddRegistration(AddRegistrationRequest request);
+    Task<Result<bool>> BulkAddRegistration(BulkAddRegistrationRequest request);
 }

@@ -28,9 +28,10 @@ public class StudentController(
     [HttpGet("alumnos")]
     public async Task<IActionResult> GetStudents(
         [FromQuery] string? search = null,
-        [FromQuery] Guid? schoolId = null)
+        [FromQuery] Guid? schoolId = null,
+        [FromQuery] Guid? groupId = null)
     {
-        var result = await _studentRepositorie.GetStudents(search, schoolId);
+        var result = await _studentRepositorie.GetStudents(search, schoolId, groupId);
         return Ok(result);
     }
 
@@ -186,5 +187,35 @@ public class StudentController(
         });
 
         return StatusCode(201, result.Value);
+    }
+
+    [HttpPost("inscripciones/masiva")]
+    [Authorize(Roles = "ADMIN,DIRECTOR_USAER,TRABAJO_SOCIAL")]
+    public async Task<IActionResult> BulkAddRegistration([FromBody] BulkAddRegistrationRequest request)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest("Invalid request");
+
+        var result = await _studentRepositorie.BulkAddRegistration(request);
+
+        if (!result.IsSuccess)
+        {
+            if (result.error.Code == GroupErrors.GroupNotFound.Code ||
+                result.error.Code == SchoolErrors.SchoolYearNotFound.Code)
+                return NotFound(result.error.Message);
+
+            return BadRequest(result.error.Message);
+        }
+
+        await _serviceRepositorie.AddLog(new AuditLog
+        {
+            UserId = GetCurrentUserId(),
+            Action = "CREATE_BULK",
+            AffectedTable = "registration",
+            RecordId = "BULK",
+            Request = System.Text.Json.JsonSerializer.Serialize(request)
+        });
+
+        return Ok(new { success = true });
     }
 }

@@ -22,7 +22,7 @@ public class StudentRepositorie : IStudentRepositorie
         _dbConnection = dbConnection;
     }
 
-    public async Task<IEnumerable<StudentListItemDto>> GetStudents(string? search, Guid? schoolId)
+    public async Task<IEnumerable<StudentListItemDto>> GetStudents(string? search, Guid? schoolId, Guid? groupId = null)
     {
         var sql = """
             SELECT
@@ -30,7 +30,7 @@ public class StudentRepositorie : IStudentRepositorie
                 s.name,
                 s.father_last_name AS FatherLastName,
                 s.mother_last_name AS MotherLastName,
-                s.gender,
+                s.Gender,
                 s.birth_date AS BirthDate,
                 s.curp,
                 s.photo_url AS PhotoUrl,
@@ -60,13 +60,17 @@ public class StudentRepositorie : IStudentRepositorie
             AND (
                 @SchoolId IS NULL OR sc.id = @SchoolId
             )
+            AND (
+                @GroupId IS NULL OR g.id = @GroupId
+            )
             ORDER BY s.father_last_name, s.mother_last_name, s.name;
             """;
 
         return await _dbConnection.QueryAsync<StudentListItemDto>(sql, new
         {
             Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
-            SchoolId = schoolId
+            SchoolId = schoolId,
+            GroupId = groupId
         });
     }
 
@@ -91,7 +95,7 @@ public class StudentRepositorie : IStudentRepositorie
             BirthDate = request.BirthDate,
             CURP = request.CURP,
             PhotoUrl = request.PhotoUrl,
-            Status = boolStatus.True,
+            Status = BoolStatus.True,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -116,7 +120,7 @@ public class StudentRepositorie : IStudentRepositorie
                 s.name,
                 s.father_last_name AS FatherLastName,
                 s.mother_last_name AS MotherLastName,
-                s.gender,
+                s.Gender,
                 s.birth_date AS BirthDate,
                 s.curp,
                 s.photo_url AS PhotoUrl,
@@ -283,5 +287,52 @@ public class StudentRepositorie : IStudentRepositorie
         await _context.SaveChangesAsync();
 
         return Result<Guid>.Success(registration.Id);
+    }
+
+    public async Task<Result<bool>> BulkAddRegistration(BulkAddRegistrationRequest request)
+    {
+        var groupExists = await _context.Group.AnyAsync(x => x.Id == request.GroupId);
+        if (!groupExists)
+            return Result<bool>.Failure(GroupErrors.GroupNotFound);
+
+        var schoolYearExists = await _context.SchoolYear.AnyAsync(x => x.Id == request.SchoolYearId);
+        if (!schoolYearExists)
+            return Result<bool>.Failure(SchoolErrors.SchoolYearNotFound);
+
+        var newRegistrations = new List<Registration>();
+        var ingressDate = request.IngressDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+
+        foreach (var studentId in request.StudentIds)
+        {
+            var studentExists = await _context.Student.AnyAsync(x => x.Id == studentId);
+            if (!studentExists) continue;
+
+            var alreadyExists = await _context.Registration.AnyAsync(x =>
+                x.StudentId == studentId &&
+                x.SchoolYearId == request.SchoolYearId);
+
+            if (alreadyExists) continue;
+
+            newRegistrations.Add(new Registration
+            {
+                Id = Guid.NewGuid(),
+                StudentId = studentId,
+                GroupId = request.GroupId,
+                SchoolYearId = request.SchoolYearId,
+                IngressDate = ingressDate,
+                ItsNew = request.ItsNew,
+                ItsTracking = request.ItsTracking,
+                FinalSituation = request.FinalSituation,
+                Notes = request.Notes
+            });
+        }
+
+        if (newRegistrations.Count > 0)
+        {
+            await _context.Registration.AddRangeAsync(newRegistrations);
+            await _context.SaveChangesAsync();
+        }
+
+        return Result<bool>.Success(true);
     }
 }
