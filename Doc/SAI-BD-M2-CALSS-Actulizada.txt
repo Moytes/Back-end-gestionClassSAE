@@ -1,0 +1,295 @@
+-- ============================================================================
+-- BASE DE DATOS: materials_db
+-- MICROSERVICIO: Gestión de Materiales
+-- ============================================================================
+-- Responsabilidades:
+--   • Catálogo de tipos de material
+--   • Materiales educativos (metadatos + URLs a Cloudflare R2)
+--   • Etiquetas (tags)
+--   • Asignaciones de material a alumnos
+--   • Diálogos animados interactivos y su progreso
+--   • Instrumento CIE Z03: dimensiones, indicadores, subindicadores
+--
+-- NOTA: Los campos alumno_id (UUID) y usuario_id (UUID) son FK lógicas
+--       hacia users_db; no se crean constraints físicos entre bases de datos.
+--       La integridad se garantiza a nivel de aplicación / API gateway.
+-- ============================================================================
+
+BEGIN;
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- ============================================================================
+-- 1. CATÁLOGO DE TIPOS DE MATERIAL
+-- ============================================================================
+
+CREATE TABLE cat_tipo_material (
+    id          SERIAL PRIMARY KEY,
+    clave       VARCHAR(30)  NOT NULL UNIQUE,
+    nombre      VARCHAR(100) NOT NULL,
+    descripcion TEXT
+);
+INSERT INTO cat_tipo_material (clave, nombre) VALUES
+('DIALOGO_ANIMADO', 'Diálogo animado interactivo'),
+('ACTIVIDAD',       'Actividad didáctica'),
+('JUEGO_DIGITAL',   'Juego digital educativo'),
+('IMAGEN',          'Material visual / imagen'),
+('AUDIO',           'Material de audio'),
+('VIDEO',           'Video educativo'),
+('DOCUMENTO',       'Documento / ficha de trabajo');
+
+-- ============================================================================
+-- 2. NIVELES EDUCATIVOS (réplica ligera para filtrado local)
+-- ============================================================================
+-- Se sincroniza desde users_db mediante eventos o seed.
+-- Evita llamadas cross-service para cada consulta de catálogo.
+
+CREATE TABLE ref_niveles_educativos (
+    id      INT PRIMARY KEY,               -- misma PK que en users_db
+    clave   VARCHAR(30) NOT NULL UNIQUE,
+    nombre  VARCHAR(100) NOT NULL
+);
+INSERT INTO ref_niveles_educativos (id, clave, nombre) VALUES
+(1, 'PREESCOLAR',   'Preescolar'),
+(2, 'PRIMARIA',     'Primaria'),
+(3, 'SECUNDARIA',   'Secundaria'),
+(4, 'PREPARATORIA', 'Preparatoria');
+
+-- ============================================================================
+-- 3. MATERIALES EDUCATIVOS
+-- ============================================================================
+
+CREATE TABLE materiales (
+    id              SERIAL PRIMARY KEY,
+    creador_id      UUID         NOT NULL,             -- FK lógica → usuarios
+    tipo_id         INT          NOT NULL REFERENCES cat_tipo_material(id),
+    titulo          VARCHAR(200) NOT NULL,
+    descripcion     TEXT,
+
+    -- Alcance pedagógico
+    nivel_id        INT REFERENCES ref_niveles_educativos(id),
+    grado_min       SMALLINT CHECK (grado_min BETWEEN 1 AND 6),
+    grado_max       SMALLINT CHECK (grado_max BETWEEN 1 AND 6),
+    dimension_id    INT,                               -- FK lógica → cie_dimensiones
+
+    -- Almacenamiento en Cloudflare R2
+    archivo_r2_key  TEXT,                              -- clave del objeto en R2
+    archivo_url     TEXT,                              -- URL pública o presigned
+    archivo_size    BIGINT,                            -- bytes
+    archivo_mime    VARCHAR(100),                      -- 'video/mp4', 'application/pdf', etc.
+    thumbnail_r2_key TEXT,
+    thumbnail_url   TEXT,
+
+    -- Contenido estructurado (para tipos interactivos)
+    contenido_json  JSONB,
+
+    -- Evaluación automática
+    evaluacion_auto BOOLEAN DEFAULT FALSE,
+    criterios_json  JSONB,
+
+    -- Estado
+    publicado       BOOLEAN DEFAULT FALSE,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE material_tags (
+    id          SERIAL PRIMARY KEY,
+    material_id INT         NOT NULL REFERENCES materiales(id) ON DELETE CASCADE,
+    tag         VARCHAR(50) NOT NULL
+);
+CREATE INDEX idx_material_tags     ON material_tags(tag);
+CREATE INDEX idx_materiales_tipo   ON materiales(tipo_id, publicado);
+CREATE INDEX idx_materiales_nivel  ON materiales(nivel_id);
+CREATE INDEX idx_materiales_dim    ON materiales(dimension_id);
+
+-- ============================================================================
+-- 4. ASIGNACIONES
+-- ============================================================================
+
+CREATE TABLE asignaciones (
+    id               SERIAL PRIMARY KEY,
+    material_id      INT  NOT NULL REFERENCES materiales(id),
+    asignado_por     UUID NOT NULL,                    -- FK lógica → usuarios
+    suscripcion_academia_id INT,                       -- FK lógica → academia que asigna
+    ciclo_id         INT  NOT NULL,                    -- FK lógica → ciclos_escolares
+    fecha_asignacion TIMESTAMPTZ DEFAULT NOW(),
+    fecha_limite     DATE,
+    instrucciones    TEXT,
+    activa           BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE asignacion_alumnos (
+    id                    SERIAL PRIMARY KEY,
+    asignacion_id         INT  NOT NULL REFERENCES asignaciones(id) ON DELETE CASCADE,
+    alumno_id             UUID NOT NULL,               -- FK lógica → alumnos
+    estado                VARCHAR(20) DEFAULT 'PENDIENTE'
+                          CHECK (estado IN ('PENDIENTE','EN_PROGRESO','COMPLETADO','EVALUADO')),
+    fecha_inicio          TIMESTAMPTZ,
+    fecha_completado      TIMESTAMPTZ,
+    respuesta_json        JSONB,
+    evidencia_urls        TEXT[],                       -- URLs a objetos en R2
+    evaluacion_auto_json  JSONB,
+    calificacion_manual   JSONB,
+    evaluado_por          UUID,                         -- FK lógica → usuarios
+    fecha_evaluacion      TIMESTAMPTZ,
+    retroalimentacion     TEXT,
+    UNIQUE(asignacion_id, alumno_id)
+);
+CREATE INDEX idx_asign_alumno_estado ON asignacion_alumnos(alumno_id, estado);
+
+-- ============================================================================
+-- 5. DIÁLOGOS ANIMADOS
+-- ============================================================================
+
+CREATE TABLE dialogos (
+    id                    SERIAL PRIMARY KEY,
+    material_id           INT          NOT NULL REFERENCES materiales(id) ON DELETE CASCADE,
+    titulo                VARCHAR(200) NOT NULL,
+    descripcion           TEXT,
+    personaje_json        JSONB,       -- definición de personajes y sprites
+    escenas_json          JSONB,       -- secuencia de escenas, ramas, respuestas
+    duracion_estimada_min SMALLINT,
+    created_at            TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE dialogo_progreso (
+    id              SERIAL PRIMARY KEY,
+    dialogo_id      INT  NOT NULL REFERENCES dialogos(id) ON DELETE CASCADE,
+    alumno_id       UUID NOT NULL,                     -- FK lógica → alumnos
+    escena_actual   SMALLINT DEFAULT 0,
+    respuestas_json JSONB,
+    puntaje         NUMERIC(5,2),
+    completado      BOOLEAN DEFAULT FALSE,
+    fecha_inicio    TIMESTAMPTZ DEFAULT NOW(),
+    fecha_fin       TIMESTAMPTZ
+);
+CREATE INDEX idx_dialogo_prog_alumno ON dialogo_progreso(alumno_id, completado);
+
+-- ============================================================================
+-- 6. INSTRUMENTO CIE Z03 — ESTRUCTURA
+-- ============================================================================
+-- El catálogo del instrumento vive aquí porque define la estructura de
+-- evaluación ligada directamente a los materiales de comunicación.
+-- Las RESPUESTAS del alumno viven en reports_db.
+
+CREATE TABLE cie_dimensiones (
+    id          SERIAL PRIMARY KEY,
+    clave       VARCHAR(30)  NOT NULL UNIQUE,
+    nombre      VARCHAR(100) NOT NULL,
+    color_hex   VARCHAR(7),
+    descripcion TEXT,
+    orden       SMALLINT NOT NULL
+);
+INSERT INTO cie_dimensiones (clave, nombre, color_hex, orden) VALUES
+('FONOLOGIA',     'Fonología',              '#FF6B6B', 1),
+('SEMANTICA',     'Semántica (Contenido)',   '#4ECDC4', 2),
+('PRAGMATICA',    'Pragmática (Uso)',        '#45B7D1', 3),
+('MORFOSINTAXIS', 'Morfosintaxis (Forma)',   '#96CEB4', 4),
+('DISCURSO_ORAL', 'Discursos Orales',        '#FFEAA7', 5),
+('JUEGO',         'Juego',                   '#DDA0DD', 6);
+
+CREATE TABLE cie_indicadores (
+    id           SERIAL PRIMARY KEY,
+    dimension_id INT          NOT NULL REFERENCES cie_dimensiones(id),
+    codigo       VARCHAR(30),
+    nombre       VARCHAR(200) NOT NULL,
+    descripcion  TEXT,
+    orden        SMALLINT     NOT NULL
+);
+
+CREATE TABLE cie_subindicadores (
+    id           SERIAL PRIMARY KEY,
+    indicador_id INT          NOT NULL REFERENCES cie_indicadores(id),
+    codigo       VARCHAR(30),
+    nombre       VARCHAR(300) NOT NULL,
+    descripcion  TEXT,
+    orden        SMALLINT     NOT NULL
+);
+
+-- Seed: Fonología (ejemplo; el resto se inserta vía migración)
+INSERT INTO cie_indicadores (dimension_id, codigo, nombre, orden) VALUES
+(1, 'FON_VOC', 'Realiza vocalizaciones',   1),
+(1, 'FON_PAL', 'Produce palabras con:',    2),
+(1, 'FON_PTO', 'Punto de articulación',    3),
+(1, 'FON_SIT', 'Situación fonológica',     4),
+(1, 'FON_APA', 'Aparato fonoarticulador',  5);
+
+INSERT INTO cie_subindicadores (indicador_id, codigo, nombre, orden) VALUES
+(1, 'FON_VOC_A', 'Con intención comunicativa', 1),
+(2, 'FON_PAL_A', 'Una sílaba',         1),
+(2, 'FON_PAL_B', 'Dos sílabas',        2),
+(2, 'FON_PAL_C', 'Heterosilábicas',    3),
+(2, 'FON_PAL_D', 'Homosilábicas: /r/: tr, br, kr, gr; /l/: bl, pl, kl, fl', 4),
+(2, 'FON_PAL_E', 'Combinaciones: /mbr/, /str/',  5),
+(2, 'FON_PAL_F', 'Diptongos',          6),
+(3, 'FON_PTO_A', 'Vocales (SI al producir 3/5 o más)', 1),
+(3, 'FON_PTO_B', 'Velares /k/, /g/, /j/',       2),
+(3, 'FON_PTO_C', 'Bilabiales /p/, /b/, /m/',    3),
+(3, 'FON_PTO_D', 'Alveolares /s/, /l/, /r/, /n/', 4),
+(3, 'FON_PTO_E', 'Palatales /ch/, /ll/, /ñ/',   5),
+(3, 'FON_PTO_F', 'Dentales /d/, /t/',           6),
+(3, 'FON_PTO_G', 'Labiodentales /f/',           7),
+(3, 'FON_PTO_H', 'Laterales /l/',               8),
+(3, 'FON_PTO_I', 'Vibrantes /r/, /ṝ/',          9),
+(4, 'FON_SIT_A', 'Habla sin omisiones',            1),
+(4, 'FON_SIT_B', 'Habla sin adiciones',            2),
+(4, 'FON_SIT_C', 'Habla sin sustituciones',        3),
+(4, 'FON_SIT_D', 'Habla sin distorsiones',         4),
+(4, 'FON_SIT_E', 'Habla sin alteraciones globales',5),
+(4, 'FON_SIT_F', 'Habla sin reducción silábica',   6),
+(5, 'FON_APA_LENGUA',    'Lengua',             1),
+(5, 'FON_APA_FRENILLO',  'Frenillo lingual',   2),
+(5, 'FON_APA_LABIOS',    'Labios',             3),
+(5, 'FON_APA_MANDIBULA', 'Mandíbula',          4),
+(5, 'FON_APA_MEJILLAS',  'Mejillas',           5),
+(5, 'FON_APA_DIENTES',   'Dientes',            6),
+(5, 'FON_APA_PALADAR',   'Paladar duro y velo',7);
+
+-- ============================================================================
+-- 7. CATÁLOGO TEA — INDICADORES
+-- ============================================================================
+-- La estructura del screening vive aquí (catálogo);
+-- las respuestas y resultados viven en reports_db.
+
+CREATE TABLE cat_tea_indicadores (
+    id              SERIAL PRIMARY KEY,
+    dominio         VARCHAR(50)  NOT NULL,
+    codigo          VARCHAR(20)  NOT NULL UNIQUE,
+    descripcion     TEXT         NOT NULL,
+    rango_edad_min  SMALLINT,            -- meses
+    rango_edad_max  SMALLINT,
+    orden           SMALLINT     NOT NULL
+);
+
+INSERT INTO cat_tea_indicadores (dominio, codigo, descripcion, rango_edad_min, rango_edad_max, orden) VALUES
+('COMUNICACION_SOCIAL', 'TEA_CS_01', 'Dificultad para iniciar o mantener conversaciones',               72, 144, 1),
+('COMUNICACION_SOCIAL', 'TEA_CS_02', 'Respuestas inusuales en interacciones sociales',                  72, 144, 2),
+('COMUNICACION_SOCIAL', 'TEA_CS_03', 'Contacto visual limitado o atípico',                              72, 144, 3),
+('COMUNICACION_SOCIAL', 'TEA_CS_04', 'Dificultad para comprender lenguaje no literal (ironía, chistes)',72, 144, 4),
+('COMUNICACION_SOCIAL', 'TEA_CS_05', 'Dificultad para hacer amigos o mantener relaciones',              72, 144, 5),
+('COMUNICACION_SOCIAL', 'TEA_CS_06', 'Expresión emocional limitada o inadecuada al contexto',           72, 144, 6),
+('COMUNICACION_SOCIAL', 'TEA_CS_07', 'Dificultad para tomar turnos en la conversación',                 72, 144, 7),
+('COMUNICACION_SOCIAL', 'TEA_CS_08', 'Prosodia inusual (tono monótono, volumen inadecuado)',            72, 144, 8),
+('CONDUCTA_REPETITIVA', 'TEA_CR_01', 'Intereses intensos y restringidos',                               72, 144, 1),
+('CONDUCTA_REPETITIVA', 'TEA_CR_02', 'Inflexibilidad ante cambios de rutina',                           72, 144, 2),
+('CONDUCTA_REPETITIVA', 'TEA_CR_03', 'Movimientos repetitivos o estereotipados',                        72, 144, 3),
+('CONDUCTA_REPETITIVA', 'TEA_CR_04', 'Hiper o hipo reactividad sensorial',                              72, 144, 4),
+('CONDUCTA_REPETITIVA', 'TEA_CR_05', 'Adherencia excesiva a reglas o patrones',                         72, 144, 5);
+
+-- ============================================================================
+-- 8. TRIGGERS
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION fn_set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_materiales_upd BEFORE UPDATE ON materiales
+    FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+COMMIT;
