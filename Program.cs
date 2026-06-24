@@ -1,54 +1,48 @@
-using Dapper;
-using Data;
+using Back_end_clases.Infrastructure.Data;
+using Back_end_clases.Infrastructure.Data.Interceptors;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
-using Repositories;
-using Repositories.IRepositories;
 using Scalar.AspNetCore;
-using Services;
-using Services.IServices;
-using System.Data;
 using System.Text;
-using Utilities.Filters;
-using Utilities.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, ".keys")))
+    .SetApplicationName("Back-end-gestionClassSAE");
 
 // ====================================================================
 // CONFIGURACIÓN DE BASE DE DATOS
 // ====================================================================
 
-var connectionString = builder.Configuration.GetConnectionString("SupabaseConnection");
+var connectionString = builder.Configuration.GetConnectionString("MaterialsDb");
 
-builder.Services.AddDbContext<AppDbContext>(options =>
+builder.Services.AddScoped<UpdateAuditableEntitiesInterceptor>();
+
+builder.Services.AddDbContext<MaterialsDbContext>((sp, options) =>
 {
-    options.UseNpgsql(connectionString);
-    options.UseSnakeCaseNamingConvention();
+    var interceptor = sp.GetRequiredService<UpdateAuditableEntitiesInterceptor>();
+    options.UseNpgsql(connectionString, npgsqlOptions =>
+           {
+               npgsqlOptions.EnableRetryOnFailure(5, TimeSpan.FromSeconds(10), null);
+               npgsqlOptions.CommandTimeout(120);
+           })
+           .UseSnakeCaseNamingConvention()
+           .AddInterceptors(interceptor);
 });
 
-DefaultTypeMap.MatchNamesWithUnderscores = true;
-
-builder.Services.AddScoped<IDbConnection>(sp => 
-    new NpgsqlConnection(connectionString));
-
 // ====================================================================
-// SERVICIOS
+// MEDIATR (CQRS)
 // ====================================================================
 
-builder.Services.AddScoped<IPasswordHashService, PasswordHashService>();
-builder.Services.AddScoped<IJWTService, JWTService>();
-
-// ====================================================================
-// REPOSITORIOS (MS 2: Student & Academic)
-// ====================================================================
-
-builder.Services.AddScoped<IStudentRepositorie, StudentRepositorie>();
-builder.Services.AddScoped<IStudentSupportRepositorie, StudentSupportRepositorie>();
-builder.Services.AddScoped<IMaterialRepositorie, MaterialRepositorie>();
-builder.Services.AddScoped<IAssignmentRepositorie, AssignmentRepositorie>();
-builder.Services.AddScoped<IServiceRepositorie, ServiceRepositorie>();
+builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
 
 // ====================================================================
 // SEGURIDAD (JWT)
@@ -63,30 +57,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "defaultIssuer",
+            ValidAudience = builder.Configuration["Jwt:Audience"] ?? "defaultAudience",
             IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:SecretKey"]!))
+                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:SecretKey"] ?? "default_secret_key_needs_to_be_long_enough"))
         };
     });
 
 // ====================================================================
-// CONTROLADORES Y FILTROS
+// CONTROLADORES
 // ====================================================================
 
-builder.Services.AddControllers(options =>
-{
-    options.Filters.Add<JSchemaResultFilter>();
-});
+builder.Services.AddControllers();
 
-// OpenAPI and Scalar Documentation (Más compatible con .NET 10)
+// OpenAPI and Scalar Documentation
 builder.Services.AddOpenApi();
 builder.Services.AddEndpointsApiExplorer();
 
 var app = builder.Build();
-
-// Middleware de Excepciones Global (ST_ prefix)
-app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -94,7 +82,7 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference(options =>
     {
         options
-            .WithTitle("USEBEQ - Clases MS API")
+            .WithTitle("MaterialsManagement.Microservice API")
             .WithTheme(ScalarTheme.Purple)
             .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
     });
@@ -107,5 +95,22 @@ app.MapControllers();
 
 // Redireccionar raíz a Scalar
 app.MapGet("/", () => Results.Redirect("/scalar/v1")).ExcludeFromDescription();
+
+// ====================================================================
+// APLICAR MIGRACIONES AUTOMÁTICAMENTE AL INICIAR
+// ====================================================================
+if (builder.Configuration.GetValue("Database:ApplyMigrationsOnStartup", true))
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MaterialsDbContext>();
+        dbContext.Database.Migrate();
+    }
+    catch (Exception ex) when (ex is NpgsqlException or TimeoutException or InvalidOperationException)
+    {
+        app.Logger.LogError(ex, "No se pudieron aplicar migraciones al iniciar. La API seguirá levantando; revisa conexión a PostgreSQL/Neon.");
+    }
+}
 
 app.Run();

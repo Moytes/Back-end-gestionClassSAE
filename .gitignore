@@ -11,7 +11,9 @@ obj/
 
 # ASP.NET Core
 appsettings.json
+appsettings.Development.json
 appsettings.Production.json
+.keys/
 
 # Logs
 *.log
