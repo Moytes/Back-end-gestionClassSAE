@@ -1,6 +1,8 @@
 using Back_end_clases.Infrastructure.Data;
 using Back_end_clases.Infrastructure.Data.Interceptors;
+using Back_end_clases.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -39,6 +41,17 @@ builder.Services.AddDbContext<MaterialsDbContext>((sp, options) =>
 });
 
 // ====================================================================
+// ALMACENAMIENTO DE ARCHIVOS (Cloudflare R2) Y LÍMITES DE UPLOAD
+// ====================================================================
+
+builder.Services.Configure<R2Options>(builder.Configuration.GetSection(R2Options.SectionName));
+builder.Services.AddSingleton<IR2StorageService, R2StorageService>();
+
+const long maxUploadBytes = 209_715_200; // 200 MB
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = maxUploadBytes);
+builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = maxUploadBytes);
+
+// ====================================================================
 // MEDIATR (CQRS)
 // ====================================================================
 
@@ -61,6 +74,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = builder.Configuration["Jwt:Audience"] ?? "defaultAudience",
             IssuerSigningKey = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(builder.Configuration["Jwt:SecretKey"] ?? "default_secret_key_needs_to_be_long_enough"))
+        };
+
+        // El token puede llegar como Bearer header o como cookie httpOnly "jwt"
+        // (reenviada por el Gateway). Mismo patrón que Back-end-SAEV3.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var token = context.Request.Headers["Authorization"]
+                    .FirstOrDefault()?.Split(" ").Last();
+
+                if (string.IsNullOrEmpty(token))
+                    token = context.Request.Cookies["jwt"];
+
+                if (!string.IsNullOrEmpty(token))
+                    context.Token = token;
+
+                return Task.CompletedTask;
+            }
         };
     });
 

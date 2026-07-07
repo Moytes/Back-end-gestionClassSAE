@@ -30,6 +30,7 @@ public class Material
     
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? DeletedAt { get; set; } // Soft delete: las asignaciones existentes siguen referenciando el material
 
     public ICollection<MaterialTag> Tags { get; set; } = new List<MaterialTag>();
     public Dialogo? Dialogo { get; set; }

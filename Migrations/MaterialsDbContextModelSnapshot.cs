@@ -454,6 +454,10 @@ namespace Back_end_clases.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("criterios_json");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<string>("Descripcion")
                         .HasColumnType("text")
                         .HasColumnName("descripcion");
