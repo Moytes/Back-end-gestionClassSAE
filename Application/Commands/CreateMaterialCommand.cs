@@ -20,7 +20,10 @@ public record CreateMaterialCommand(
     string? ArchivoMime,
     string? ThumbnailR2Key,
     string? ThumbnailUrl,
-    List<string> Tags
+    List<string> Tags,
+    int? DimensionId = null,
+    bool EvaluacionAuto = false,
+    bool Publicado = false
 ) : IRequest<int>;
 
 public class CreateMaterialCommandHandler : IRequestHandler<CreateMaterialCommand, int>
@@ -51,6 +54,9 @@ public class CreateMaterialCommandHandler : IRequestHandler<CreateMaterialComman
             ArchivoMime = request.ArchivoMime,
             ThumbnailR2Key = request.ThumbnailR2Key,
             ThumbnailUrl = request.ThumbnailUrl,
+            DimensionId = request.DimensionId,
+            EvaluacionAuto = request.EvaluacionAuto,
+            Publicado = request.Publicado,
             Tags = request.Tags.Select(t => new MaterialTag { Tag = t }).ToList()
         };
 
