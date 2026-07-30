@@ -15,7 +15,12 @@ public record SetPublicadoRequest(bool Publicado);
 [Route("api/v1/materiales")]
 public class MaterialesController : ControllerBase
 {
-    private const string RolesCreadores = "CREADOR_CONTENIDO, ADMIN, DIRECTOR_USAER, ESPECIALISTA_COM, ESPECIALISTA_PSI, ESPECIALISTA_APR, DOCENTE";
+    private const string RolesCreadores = "ADMIN, CREADOR_CONTENIDO, ESPECIALISTA_COM, ESPECIALISTA_PSI, ESPECIALISTA_APR";
+    private const string RolesValidadores = "ADMIN, CREADOR_CONTENIDO, ESPECIALISTA_COM, ESPECIALISTA_PSI, ESPECIALISTA_APR";
+    private static readonly HashSet<string> NivelesDesempenoValidos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "INICIAL", "EN_PROCESO", "LOGRADO"
+    };
     private const long MaxUploadBytes = 209_715_200; // 200 MB
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -62,6 +67,8 @@ public class MaterialesController : ControllerBase
         [FromQuery] int? tipoId = null,
         [FromQuery] short? grado = null,
         [FromQuery] int? nivelId = null,
+        [FromQuery] int? attentionAreaId = null,
+        [FromQuery] string? nivelDesempeno = null,
         [FromQuery] string? q = null)
     {
         var userId = GetCurrentUserId() ?? Guid.Empty;
@@ -80,6 +87,12 @@ public class MaterialesController : ControllerBase
 
         if (nivelId.HasValue)
             query = query.Where(m => m.NivelId == nivelId.Value);
+
+        if (attentionAreaId.HasValue)
+            query = query.Where(m => m.AttentionAreaId == attentionAreaId.Value);
+
+        if (!string.IsNullOrWhiteSpace(nivelDesempeno))
+            query = query.Where(m => m.NivelDesempeno == nivelDesempeno);
 
         if (grado.HasValue)
             query = query.Where(m =>
@@ -104,6 +117,8 @@ public class MaterialesController : ControllerBase
                 m.GradoMin,
                 m.GradoMax,
                 m.DimensionId,
+                m.AttentionAreaId,
+                m.NivelDesempeno,
                 m.CreadorId,
                 m.ArchivoUrl,
                 m.ArchivoMime,
@@ -155,6 +170,8 @@ public class MaterialesController : ControllerBase
                 m.GradoMin,
                 m.GradoMax,
                 m.DimensionId,
+                m.AttentionAreaId,
+                m.NivelDesempeno,
                 m.CreadorId,
                 m.ArchivoR2Key,
                 m.ArchivoUrl,
@@ -198,6 +215,8 @@ public class MaterialesController : ControllerBase
                 m.GradoMin,
                 m.GradoMax,
                 m.DimensionId,
+                m.AttentionAreaId,
+                m.NivelDesempeno,
                 m.CreadorId,
                 m.ArchivoR2Key,
                 m.ArchivoUrl,
@@ -233,18 +252,24 @@ public class MaterialesController : ControllerBase
         if (userId is null)
             return Unauthorized();
 
+        if (!string.IsNullOrEmpty(command.NivelDesempeno) && !NivelesDesempenoValidos.Contains(command.NivelDesempeno))
+            return BadRequest(new { message = "nivelDesempeno debe ser INICIAL, EN_PROCESO o LOGRADO." });
+
         // El creador siempre se deriva del JWT; se ignora cualquier valor del body
         var result = await _mediator.Send(command with { CreadorId = userId.Value });
         return Created($"/api/v1/materiales/{result}", new { id = result });
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "CREADOR_CONTENIDO, ADMIN")]
+    [Authorize(Roles = RolesValidadores)]
     public async Task<IActionResult> UpdateMaterial(int id, [FromBody] UpdateMaterialCommand command)
     {
         var userId = GetCurrentUserId();
         if (userId is null)
             return Unauthorized();
+
+        if (!string.IsNullOrEmpty(command.NivelDesempeno) && !NivelesDesempenoValidos.Contains(command.NivelDesempeno))
+            return BadRequest(new { message = "nivelDesempeno debe ser INICIAL, EN_PROCESO o LOGRADO." });
 
         var result = await _mediator.Send(command with
         {
@@ -264,7 +289,7 @@ public class MaterialesController : ControllerBase
     }
 
     [HttpPatch("{id:int}/publicado")]
-    [Authorize(Roles = "CREADOR_CONTENIDO, ADMIN")]
+    [Authorize(Roles = RolesValidadores)]
     public async Task<IActionResult> SetPublicado(int id, [FromBody] SetPublicadoRequest request)
     {
         var userId = GetCurrentUserId();
@@ -282,7 +307,7 @@ public class MaterialesController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "CREADOR_CONTENIDO, ADMIN")]
+    [Authorize(Roles = RolesValidadores)]
     public async Task<IActionResult> DeleteMaterial(int id)
     {
         var userId = GetCurrentUserId();
@@ -304,7 +329,7 @@ public class MaterialesController : ControllerBase
     /// asociarlo después al material vía POST/PUT.
     /// </summary>
     [HttpPost("upload")]
-    [Authorize(Roles = "CREADOR_CONTENIDO, ADMIN")]
+    [Authorize(Roles = RolesValidadores)]
     [RequestSizeLimit(MaxUploadBytes)]
     public async Task<IActionResult> UploadFile(IFormFile file, [FromForm] string? kind = null)
     {
