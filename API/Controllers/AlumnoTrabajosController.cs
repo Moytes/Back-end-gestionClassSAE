@@ -110,6 +110,7 @@ public class AlumnoTrabajosController(MaterialsDbContext db) : ControllerBase
     }
 
     [HttpPost("{id}/iniciar")]
+    [Authorize(Roles = "TUTOR, ALUMNO")]
     public async Task<IActionResult> StartAssignment(int id)
     {
         var allowedIds = GetAllowedStudentIds();
@@ -132,6 +133,7 @@ public class AlumnoTrabajosController(MaterialsDbContext db) : ControllerBase
     public record CompletarTrabajoRequest(string? RespuestaJson, List<string>? EvidenciaUrls);
 
     [HttpPost("{id}/completar")]
+    [Authorize(Roles = "TUTOR, ALUMNO")]
     public async Task<IActionResult> CompleteAssignment(int id, [FromBody] CompletarTrabajoRequest request)
     {
         var allowedIds = GetAllowedStudentIds();

@@ -1,10 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Back_end_clases</RootNamespace>
+    <UserSecretsId>5014613d-adfe-47ac-bd67-cf6ea5710e20</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

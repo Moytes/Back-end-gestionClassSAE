@@ -438,6 +438,10 @@ namespace Back_end_clases.Migrations
                         .HasColumnType("text")
                         .HasColumnName("archivo_url");
 
+                    b.Property<int?>("AttentionAreaId")
+                        .HasColumnType("integer")
+                        .HasColumnName("attention_area_id");
+
                     b.Property<string>("ContenidoJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("contenido_json");
@@ -477,6 +481,10 @@ namespace Back_end_clases.Migrations
                     b.Property<short?>("GradoMin")
                         .HasColumnType("smallint")
                         .HasColumnName("grado_min");
+
+                    b.Property<string>("NivelDesempeno")
+                        .HasColumnType("text")
+                        .HasColumnName("nivel_desempeno");
 
                     b.Property<int?>("NivelId")
                         .HasColumnType("integer")
