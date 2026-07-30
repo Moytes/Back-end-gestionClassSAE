@@ -22,6 +22,8 @@ public record CreateMaterialCommand(
     string? ThumbnailUrl,
     List<string> Tags,
     int? DimensionId = null,
+    int? AttentionAreaId = null,
+    string? NivelDesempeno = null,
     bool EvaluacionAuto = false,
     bool Publicado = false
 ) : IRequest<int>;
@@ -55,6 +57,8 @@ public class CreateMaterialCommandHandler : IRequestHandler<CreateMaterialComman
             ThumbnailR2Key = request.ThumbnailR2Key,
             ThumbnailUrl = request.ThumbnailUrl,
             DimensionId = request.DimensionId,
+            AttentionAreaId = request.AttentionAreaId,
+            NivelDesempeno = request.NivelDesempeno,
             EvaluacionAuto = request.EvaluacionAuto,
             Publicado = request.Publicado,
             Tags = request.Tags.Select(t => new MaterialTag { Tag = t }).ToList()

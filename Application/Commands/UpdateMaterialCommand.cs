@@ -14,6 +14,8 @@ public record UpdateMaterialCommand(
     short? GradoMin,
     short? GradoMax,
     int? DimensionId,
+    int? AttentionAreaId,
+    string? NivelDesempeno,
     string? ContenidoJson,
     string? CriteriosJson,
     string? ArchivoR2Key,
@@ -66,6 +68,8 @@ public class UpdateMaterialCommandHandler : IRequestHandler<UpdateMaterialComman
         material.GradoMin = request.GradoMin;
         material.GradoMax = request.GradoMax;
         material.DimensionId = request.DimensionId;
+        material.AttentionAreaId = request.AttentionAreaId;
+        material.NivelDesempeno = request.NivelDesempeno;
         material.ContenidoJson = request.ContenidoJson;
         material.CriteriosJson = request.CriteriosJson;
         material.ArchivoR2Key = request.ArchivoR2Key;

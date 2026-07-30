@@ -13,6 +13,8 @@ public class Material
     public short? GradoMax { get; set; }
     public int? DimensionId { get; set; }
     public DimensionCie? Dimension { get; set; }
+    public int? AttentionAreaId { get; set; } // sin FK física - referencia a attention_area (backend-core)
+    public string? NivelDesempeno { get; set; } // "INICIAL" | "EN_PROCESO" | "LOGRADO"
     public Guid CreadorId { get; set; } // UUID without physical FK
     
     // Cloudflare R2 Metadata

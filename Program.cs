@@ -100,7 +100,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 // CONTROLADORES
 // ====================================================================
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Sin esto, enums como EstadoAsignacion se serializan como su valor
+        // numérico (0,1,2,3) en vez de "PENDIENTE"/"EN_PROGRESO"/etc., que es
+        // lo que ya espera el frontend (alumno.ts compara contra strings).
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 
 // OpenAPI and Scalar Documentation
 builder.Services.AddOpenApi();
