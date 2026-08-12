@@ -24,6 +24,10 @@ public record CreateMaterialCommand(
     int? DimensionId = null,
     int? AttentionAreaId = null,
     string? NivelDesempeno = null,
+    string? InstruccionesAplicacion = null,
+    string? MaterialesNecesarios = null,
+    short? DuracionEstimadaMin = null,
+    string? PerfilRecomendado = null,
     bool EvaluacionAuto = false,
     bool Publicado = false
 ) : IRequest<int>;
@@ -59,6 +63,10 @@ public class CreateMaterialCommandHandler : IRequestHandler<CreateMaterialComman
             DimensionId = request.DimensionId,
             AttentionAreaId = request.AttentionAreaId,
             NivelDesempeno = request.NivelDesempeno,
+            InstruccionesAplicacion = request.InstruccionesAplicacion,
+            MaterialesNecesarios = request.MaterialesNecesarios,
+            DuracionEstimadaMin = request.DuracionEstimadaMin,
+            PerfilRecomendado = request.PerfilRecomendado,
             EvaluacionAuto = request.EvaluacionAuto,
             Publicado = request.Publicado,
             Tags = request.Tags.Select(t => new MaterialTag { Tag = t }).ToList()

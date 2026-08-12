@@ -16,6 +16,10 @@ public record UpdateMaterialCommand(
     int? DimensionId,
     int? AttentionAreaId,
     string? NivelDesempeno,
+    string? InstruccionesAplicacion,
+    string? MaterialesNecesarios,
+    short? DuracionEstimadaMin,
+    string? PerfilRecomendado,
     string? ContenidoJson,
     string? CriteriosJson,
     string? ArchivoR2Key,
@@ -70,6 +74,10 @@ public class UpdateMaterialCommandHandler : IRequestHandler<UpdateMaterialComman
         material.DimensionId = request.DimensionId;
         material.AttentionAreaId = request.AttentionAreaId;
         material.NivelDesempeno = request.NivelDesempeno;
+        material.InstruccionesAplicacion = request.InstruccionesAplicacion;
+        material.MaterialesNecesarios = request.MaterialesNecesarios;
+        material.DuracionEstimadaMin = request.DuracionEstimadaMin;
+        material.PerfilRecomendado = request.PerfilRecomendado;
         material.ContenidoJson = request.ContenidoJson;
         material.CriteriosJson = request.CriteriosJson;
         material.ArchivoR2Key = request.ArchivoR2Key;

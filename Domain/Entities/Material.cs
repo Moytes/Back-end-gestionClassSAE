@@ -15,6 +15,10 @@ public class Material
     public DimensionCie? Dimension { get; set; }
     public int? AttentionAreaId { get; set; } // sin FK física - referencia a attention_area (backend-core)
     public string? NivelDesempeno { get; set; } // "INICIAL" | "EN_PROCESO" | "LOGRADO"
+    public string? InstruccionesAplicacion { get; set; }
+    public string? MaterialesNecesarios { get; set; }
+    public short? DuracionEstimadaMin { get; set; }
+    public string? PerfilRecomendado { get; set; }
     public Guid CreadorId { get; set; } // UUID without physical FK
     
     // Cloudflare R2 Metadata
