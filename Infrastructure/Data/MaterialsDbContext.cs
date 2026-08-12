@@ -37,7 +37,8 @@ public class MaterialsDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ContenidoJson).HasColumnType("jsonb");
             entity.Property(e => e.CriteriosJson).HasColumnType("jsonb");
-            
+            entity.Property(e => e.PerfilRecomendado).HasMaxLength(300);
+
             // CHECK constraints
             entity.ToTable(t => t.HasCheckConstraint("CK_Material_Grado", "grado_min BETWEEN 1 AND 6 AND grado_max BETWEEN 1 AND 6"));
         });
