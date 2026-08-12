@@ -13,6 +13,8 @@ namespace Back_end_clases.API.Controllers;
 
 public record SetRetroalimentacionRequest(string Retroalimentacion, string? CalificacionManual);
 
+public record SetEstadoAsignacionRequest(string Estado);
+
 [ApiController]
 [Route("api/v1/asignaciones")]
 public class AsignacionesController : ControllerBase
@@ -100,6 +102,84 @@ public class AsignacionesController : ControllerBase
         return Ok(asignaciones);
     }
 
+    /// <summary>Filas de asignación-alumno para un alumno (catálogo / expediente docente).</summary>
+    [HttpGet("alumno/{alumnoId:guid}")]
+    [Authorize(Roles = "ADMIN, DOCENTE, ESPECIALISTA")]
+    public async Task<IActionResult> GetAsignacionesPorAlumno(Guid alumnoId)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
+            return Unauthorized();
+
+        if (User.IsInRole("DOCENTE") && !IsAdmin)
+        {
+            var fuera = await GetAlumnosFueraDeAlcance(userId.Value, [alumnoId]);
+            if (fuera.Count > 0)
+                return Forbid();
+        }
+        else if (!IsAdmin)
+        {
+            if (!await AlumnoTieneRegistroAsync(alumnoId))
+                return Forbid();
+        }
+
+        var rows = await _context.AsignacionAlumnos
+            .AsNoTracking()
+            .Where(aa => aa.AlumnoId == alumnoId)
+            .OrderByDescending(aa => aa.Asignacion.FechaAsignacion)
+            .Select(aa => new
+            {
+                aa.Id,
+                aa.AsignacionId,
+                MaterialId = aa.Asignacion.MaterialId,
+                MaterialTitulo = aa.Asignacion.Material.Titulo,
+                aa.Asignacion.FechaAsignacion,
+                aa.Asignacion.FechaLimite,
+                aa.Asignacion.Instrucciones,
+                Estado = aa.Estado.ToString(),
+                aa.FechaCompletado,
+                aa.Retroalimentacion,
+                aa.CalificacionManual
+            })
+            .ToListAsync();
+
+        return Ok(rows);
+    }
+
+    /// <summary>Conteos de estado de asignaciones-alumno (panel docente / especialistas).</summary>
+    [HttpGet("resumen")]
+    [Authorize(Roles = "ADMIN, DOCENTE, ESPECIALISTA")]
+    public async Task<IActionResult> GetResumenAsignaciones([FromQuery] int? schoolYearId = null)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
+            return Unauthorized();
+
+        var query = _context.AsignacionAlumnos.AsNoTracking().AsQueryable();
+
+        if (User.IsInRole("DOCENTE") && !IsAdmin)
+            query = query.Where(aa => aa.Asignacion.AsignadoPor == userId.Value);
+
+        if (schoolYearId.HasValue)
+            query = query.Where(aa => aa.Asignacion.CicloId == schoolYearId.Value);
+
+        var counts = await query
+            .GroupBy(aa => aa.Estado)
+            .Select(g => new { Estado = g.Key, Count = g.Count() })
+            .ToListAsync();
+
+        var byEstado = counts.ToDictionary(c => c.Estado, c => c.Count);
+
+        return Ok(new
+        {
+            total = counts.Sum(c => c.Count),
+            pendiente = byEstado.GetValueOrDefault(EstadoAsignacion.PENDIENTE),
+            enProgreso = byEstado.GetValueOrDefault(EstadoAsignacion.EN_PROGRESO),
+            completado = byEstado.GetValueOrDefault(EstadoAsignacion.COMPLETADO),
+            evaluado = byEstado.GetValueOrDefault(EstadoAsignacion.EVALUADO)
+        });
+    }
+
     [HttpPatch("alumnos/{id:int}/retroalimentacion")]
     [Authorize(Roles = "ADMIN, DOCENTE")]
     public async Task<IActionResult> SetRetroalimentacion(int id, [FromBody] SetRetroalimentacionRequest request)
@@ -128,6 +208,46 @@ public class AsignacionesController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(new { message = "Retroalimentación registrada.", estado = asignacionAlumno.Estado.ToString() });
+    }
+
+    [HttpPatch("alumnos/{id:int}/estado")]
+    [Authorize(Roles = "ADMIN, DOCENTE")]
+    public async Task<IActionResult> SetEstado(int id, [FromBody] SetEstadoAsignacionRequest request)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
+            return Unauthorized();
+
+        if (string.IsNullOrWhiteSpace(request.Estado) ||
+            !Enum.TryParse<EstadoAsignacion>(request.Estado.Trim(), ignoreCase: false, out var nuevoEstado))
+        {
+            return BadRequest(new { message = "Estado no válido." });
+        }
+
+        var asignacionAlumno = await _context.AsignacionAlumnos
+            .Include(aa => aa.Asignacion)
+            .FirstOrDefaultAsync(aa => aa.Id == id);
+
+        if (asignacionAlumno is null)
+            return NotFound();
+
+        if (!IsAdmin && asignacionAlumno.Asignacion.AsignadoPor != userId.Value)
+            return Forbid();
+
+        asignacionAlumno.Estado = nuevoEstado;
+
+        if (nuevoEstado is EstadoAsignacion.COMPLETADO or EstadoAsignacion.EVALUADO)
+        {
+            asignacionAlumno.FechaCompletado ??= DateTime.UtcNow;
+        }
+        else if (nuevoEstado == EstadoAsignacion.PENDIENTE)
+        {
+            asignacionAlumno.FechaCompletado = null;
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new { id = asignacionAlumno.Id, estado = asignacionAlumno.Estado.ToString() });
     }
 
     /// <summary>
@@ -159,5 +279,20 @@ public class AsignacionesController : ControllerBase
         })).ToHashSet();
 
         return alumnosIds.Where(id => !alumnosEnAlcance.Contains(id)).ToList();
+    }
+
+    private async Task<bool> AlumnoTieneRegistroAsync(Guid alumnoId)
+    {
+        var connectionString = _configuration.GetConnectionString("MaterialsDb")
+            ?? throw new InvalidOperationException("Connection string 'MaterialsDb' is not configured.");
+
+        await using var conn = new NpgsqlConnection(connectionString);
+        const string sql = """
+            SELECT EXISTS(
+                SELECT 1 FROM "registration" r WHERE r.student_id = @AlumnoId
+            );
+            """;
+
+        return await conn.ExecuteScalarAsync<bool>(sql, new { AlumnoId = alumnoId });
     }
 }
