@@ -466,6 +466,10 @@ namespace Back_end_clases.Migrations
                         .HasColumnType("text")
                         .HasColumnName("descripcion");
 
+                    b.Property<short?>("DuracionEstimadaMin")
+                        .HasColumnType("smallint")
+                        .HasColumnName("duracion_estimada_min");
+
                     b.Property<int?>("DimensionId")
                         .HasColumnType("integer")
                         .HasColumnName("dimension_id");
@@ -473,6 +477,14 @@ namespace Back_end_clases.Migrations
                     b.Property<bool>("EvaluacionAuto")
                         .HasColumnType("boolean")
                         .HasColumnName("evaluacion_auto");
+
+                    b.Property<string>("InstruccionesAplicacion")
+                        .HasColumnType("text")
+                        .HasColumnName("instrucciones_aplicacion");
+
+                    b.Property<string>("MaterialesNecesarios")
+                        .HasColumnType("text")
+                        .HasColumnName("materiales_necesarios");
 
                     b.Property<short?>("GradoMax")
                         .HasColumnType("smallint")
@@ -485,6 +497,11 @@ namespace Back_end_clases.Migrations
                     b.Property<string>("NivelDesempeno")
                         .HasColumnType("text")
                         .HasColumnName("nivel_desempeno");
+
+                    b.Property<string>("PerfilRecomendado")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("perfil_recomendado");
 
                     b.Property<int?>("NivelId")
                         .HasColumnType("integer")

@@ -15,8 +15,10 @@ public record SetPublicadoRequest(bool Publicado);
 [Route("api/v1/materiales")]
 public class MaterialesController : ControllerBase
 {
-    private const string RolesCreadores = "ADMIN, CREADOR_CONTENIDO, ESPECIALISTA_COM, ESPECIALISTA_PSI, ESPECIALISTA_APR";
-    private const string RolesValidadores = "ADMIN, CREADOR_CONTENIDO, ESPECIALISTA_COM, ESPECIALISTA_PSI, ESPECIALISTA_APR";
+    // Los 3 roles de especialista se unificaron en uno solo (ver ADR "MergeEspecialistaRoles"
+    // en backend-core); ambas constantes quedaban con la misma lista de todas formas.
+    private const string RolesCreadores = "ADMIN, ESPECIALISTA";
+    private const string RolesValidadores = "ADMIN, ESPECIALISTA";
     private static readonly HashSet<string> NivelesDesempenoValidos = new(StringComparer.OrdinalIgnoreCase)
     {
         "INICIAL", "EN_PROCESO", "LOGRADO"
@@ -102,7 +104,9 @@ public class MaterialesController : ControllerBase
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(m =>
                 EF.Functions.ILike(m.Titulo, $"%{q}%") ||
-                (m.Descripcion != null && EF.Functions.ILike(m.Descripcion, $"%{q}%")));
+                (m.Descripcion != null && EF.Functions.ILike(m.Descripcion, $"%{q}%")) ||
+                (m.InstruccionesAplicacion != null && EF.Functions.ILike(m.InstruccionesAplicacion, $"%{q}%")) ||
+                (m.PerfilRecomendado != null && EF.Functions.ILike(m.PerfilRecomendado, $"%{q}%")));
 
         var materiales = await query
             .OrderByDescending(m => m.CreatedAt)
@@ -119,6 +123,10 @@ public class MaterialesController : ControllerBase
                 m.DimensionId,
                 m.AttentionAreaId,
                 m.NivelDesempeno,
+                m.InstruccionesAplicacion,
+                m.MaterialesNecesarios,
+                m.DuracionEstimadaMin,
+                m.PerfilRecomendado,
                 m.CreadorId,
                 m.ArchivoUrl,
                 m.ArchivoMime,
@@ -172,6 +180,10 @@ public class MaterialesController : ControllerBase
                 m.DimensionId,
                 m.AttentionAreaId,
                 m.NivelDesempeno,
+                m.InstruccionesAplicacion,
+                m.MaterialesNecesarios,
+                m.DuracionEstimadaMin,
+                m.PerfilRecomendado,
                 m.CreadorId,
                 m.ArchivoR2Key,
                 m.ArchivoUrl,
@@ -217,6 +229,10 @@ public class MaterialesController : ControllerBase
                 m.DimensionId,
                 m.AttentionAreaId,
                 m.NivelDesempeno,
+                m.InstruccionesAplicacion,
+                m.MaterialesNecesarios,
+                m.DuracionEstimadaMin,
+                m.PerfilRecomendado,
                 m.CreadorId,
                 m.ArchivoR2Key,
                 m.ArchivoUrl,
